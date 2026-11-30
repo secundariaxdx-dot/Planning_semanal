@@ -3,6 +3,7 @@ import { GistSync } from './sync.js';
 import { GCal } from './gcal.js';
 import { NoteEditor, notesToHtml } from './notes.js';
 import { GDrive } from './gdrive.js';
+import { LocalFiles } from './localfiles.js';
 import { createStudy } from './study.js';
 
 const STORAGE_KEY = 'planning-semanal:data';
@@ -1235,10 +1236,11 @@ setInterval(() => {
 // ---------------------------------------------------------------- modo examen
 
 const drive = new GDrive(gcal, { onChange: () => requestRender() });
+const localFiles = new LocalFiles({ onChange: () => requestRender() });
 const fmtLongDay = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
 
 study = createStudy({
-  $, el, plural, keyOf, dateOfKey, addDays, gcal, drive, toast,
+  $, el, plural, keyOf, dateOfKey, addDays, gcal, drive, toast, local: localFiles,
   getState: () => state,
   commit, uid, stamp,
   liveExams, daysUntil, openExamDialog, openSettings,

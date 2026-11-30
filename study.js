@@ -306,27 +306,49 @@ export function createStudy(ctx) {
   function filesBlock(s) {
     const st = drive.status;
     const files = drive.filesOf(s.id);
+    const locals = ctx.local.filesOf(s.id);
     const uploads = drive.uploads.filter((u) => u.subjectId === s.id);
-    let action;
+    const total = files.length + locals.length;
+
+    // Botón principal: siempre abre los archivos del ordenador.
+    const addBtn = el('button', {
+      type: 'button', class: 'btn small files-add', onclick: () => pickFiles(s),
+      title: st === 'on' ? 'Elegir archivos de tu ordenador y guardarlos en tu Google Drive' : 'Elegir archivos de tu ordenador (se guardan en este dispositivo)',
+    }, '📎 Añadir archivos');
+
+    let driveLink = null;
     if (st === 'off') {
-      action = el('button', { type: 'button', class: 'link-btn', onclick: ctx.openSettings }, 'Conectar Google para guardar apuntes');
+      driveLink = el('button', { type: 'button', class: 'link-btn', onclick: ctx.openSettings, title: 'Para tener los apuntes en todos tus dispositivos' }, 'Conectar Google');
     } else if (st === 'ask') {
-      action = el('button', {
-        type: 'button', class: 'link-btn', onclick: async () => {
+      driveLink = el('button', {
+        type: 'button', class: 'link-btn', title: 'Para tener los apuntes en todos tus dispositivos', onclick: async () => {
           try { await drive.enable(); toast('Apuntes en Google Drive activados.'); } catch (e) { toast(e.message, { duration: 8000 }); }
         },
-      }, 'Activar apuntes en Drive');
-    } else {
-      action = el('button', { type: 'button', class: 'link-btn', onclick: () => pickFiles(s) }, '⇪ Subir');
+      }, 'Activar Drive');
+    } else if (locals.length) {
+      driveLink = el('button', {
+        type: 'button', class: 'link-btn', title: 'Subir a Google Drive los archivos guardados solo en este dispositivo',
+        onclick: () => moveToDrive(s),
+      }, `Pasar a Drive (${locals.length})`);
     }
+
     const folder = files.find((f) => f.folder)?.folder;
+    let hint = null;
+    if (!total && !uploads.length) {
+      hint = st === 'on' ? 'Arrastra aquí tus PDF, fotos o documentos, o pulsa «Añadir archivos». Se guardan en tu Google Drive.'
+        : 'Arrastra aquí tus archivos o pulsa «Añadir archivos». Se guardarán en este dispositivo; activa Google Drive para tenerlos en todos.';
+    } else if (locals.length && st !== 'on') {
+      hint = 'Los marcados «Solo aquí» están solo en este dispositivo. Activa Google Drive para tenerlos en todos.';
+    }
+
     return el('div', { class: 'files' },
       el('div', { class: 'files-head' },
-        el('span', { class: 'files-title' }, `Apuntes${files.length ? ` (${files.length})` : ''}`),
+        el('span', { class: 'files-title' }, `Apuntes${total ? ` (${total})` : ''}`),
         folder ? el('a', { class: 'link-btn', href: `https://drive.google.com/drive/folders/${folder}`, target: '_blank', rel: 'noopener' }, 'Carpeta ↗') : null,
         el('span', { class: 'spacer' }),
-        action),
-      files.length || uploads.length ? el('ul', { class: 'file-list' },
+        driveLink,
+        addBtn),
+      total || uploads.length ? el('ul', { class: 'file-list' },
         files.map((f) => el('li', { class: 'file' },
           el('a', { class: 'file-link', href: f.link, target: '_blank', rel: 'noopener', title: `Abrir ${f.name} en Google Drive` },
             el('span', { class: 'file-ext' }, extOf(f)),
@@ -339,10 +361,47 @@ export function createStudy(ctx) {
               try { await drive.trash(f, s.id); toast('Apunte movido a la papelera de Drive.'); } catch (e) { toast(e.message, { duration: 8000 }); }
             },
           }, '✕'))),
+        locals.map((f) => el('li', { class: 'file local' },
+          el('button', {
+            type: 'button', class: 'file-link', title: `Abrir ${f.name}`,
+            onclick: () => ctx.local.open(f.id).catch((e) => toast(e.message)),
+          },
+            el('span', { class: 'file-ext' }, extOf(f)),
+            el('span', { class: 'file-name' }, f.name),
+            el('span', { class: 'local-tag', title: 'Guardado solo en este dispositivo' }, 'Solo aquí')),
+          el('span', { class: 'file-size' }, fmtSize(f.size)),
+          el('button', {
+            type: 'button', class: 'icon-mini', title: 'Eliminar de este dispositivo', 'aria-label': `Eliminar ${f.name}`,
+            onclick: async () => {
+              if (!confirm(`¿Eliminar «${f.name}» de este dispositivo? No se puede deshacer.`)) return;
+              try { await ctx.local.remove(f.id, s.id); toast('Apunte eliminado.'); } catch { toast('No se pudo eliminar.'); }
+            },
+          }, '✕'))),
         uploads.map((u) => el('li', { class: 'file uploading', dataset: { upload: u.id } },
           el('span', { class: 'file-name' }, `Subiendo ${u.name}…`),
           el('span', { class: 'up-bar' }, el('span', { style: `width:${u.pct}%` }))))) : null,
-      st === 'on' && !files.length && !uploads.length ? el('p', { class: 'drop-hint' }, 'Arrastra aquí tus PDF, fotos o documentos.') : null);
+      hint ? el('p', { class: 'drop-hint' }, hint) : null);
+  }
+
+  /** Sube a Drive los apuntes guardados solo en este dispositivo y, si sale bien, borra la copia local. */
+  async function moveToDrive(s) {
+    const locals = [...ctx.local.filesOf(s.id)];
+    let ok = 0;
+    for (const f of locals) {
+      try {
+        const rec = await ctx.local.get(f.id);
+        if (!rec) continue;
+        // Se lee el contenido entero antes de subirlo (algunos navegadores no envían bien un archivo guardado en IndexedDB).
+        const file = new File([await rec.blob.arrayBuffer()], rec.name, { type: rec.mimeType });
+        await drive.uploadMany([file], s);
+        await ctx.local.remove(f.id, s.id);
+        ok++;
+      } catch (e) {
+        toast(`Se pasaron ${ok} de ${locals.length}. ${e.message}`, { duration: 9000 });
+        return;
+      }
+    }
+    toast(`${plural(ok, 'apunte pasado', 'apuntes pasados')} a Google Drive.`);
   }
 
   function extOf(f) {
@@ -367,7 +426,13 @@ export function createStudy(ctx) {
   });
 
   async function upload(files, s) {
-    if (drive.status !== 'on') { toast('Primero activa los apuntes en Google Drive.'); return; }
+    if (drive.status !== 'on') { // sin Drive: se guardan en este dispositivo
+      try {
+        const n = await ctx.local.add(files, s.id);
+        toast(`${plural(n, 'apunte guardado', 'apuntes guardados')} en este dispositivo.`);
+      } catch (e) { toast(e.message, { duration: 9000 }); }
+      return;
+    }
     try {
       const n = await drive.uploadMany(files, s);
       toast(`${plural(n, 'apunte subido', 'apuntes subidos')} a Google Drive.`);

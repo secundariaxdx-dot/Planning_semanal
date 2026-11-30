@@ -74,7 +74,11 @@ El botón **🎓 Modo examen** (arriba) cambia la pantalla a un panel de estudio
 - **Plan de hoy**: la app sugiere qué estudiar hoy según lo que te queda y lo cerca que está cada examen. El ✓ marca el tema como estudiado o repasado.
 - **Hoy** y **Objetivos de la semana**: los mismos de tu planning, para no tener que cambiar de pantalla.
 
-### Apuntes en Google Drive
+### Apuntes
+
+En cada asignatura, **📎 Añadir archivos** abre los archivos de tu ordenador (también puedes arrastrarlos encima de la tarjeta). Si no has activado Google Drive, se guardan **solo en ese dispositivo** (marcados «Solo aquí»); cuando actives Drive, el botón **Pasar a Drive** los sube y quita la copia local.
+
+#### Apuntes en Google Drive
 
 Cada asignatura puede guardar sus apuntes (PDF, fotos, documentos…). Se suben a **tu Google Drive**, a la carpeta «Planning semanal · Apuntes», con una subcarpeta por asignatura, así que están en todos tus dispositivos y también se ven desde Drive. Puedes arrastrar varios archivos a la vez encima de la tarjeta de la asignatura. Borrar un apunte lo manda a la papelera de Drive (recuperable 30 días).
 
@@ -115,6 +119,7 @@ El apartado **Notas** funciona como las notas de Apple. La barra de arriba tiene
 | `sync.js` | Sincronización con GitHub Gist |
 | `notes.js` | Editor de notas con formato |
 | `study.js` | Modo examen |
+| `localfiles.js` | Apuntes guardados solo en este dispositivo |
 | `gdrive.js` | Apuntes en Google Drive |
 | `gcal.js` | Conexión con Google Calendar (inicio de sesión, leer, crear, editar y borrar eventos) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Uso sin conexión e instalación como app |

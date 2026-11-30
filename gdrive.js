@@ -26,7 +26,7 @@ function driveError(e) {
   if (e.kind === 'perm' || e.kind === 'denied') return new GCalError('perm', 'Falta el permiso de Google Drive. Pulsa «Activar apuntes en Drive» y marca la casilla de Drive.', e.status);
   if (e.kind === 'gone') return new GCalError('gone', 'Ese archivo ya no está en Drive.', e.status);
   if (e.kind === 'offline') return new GCalError('offline', 'Sin conexión con Google Drive.');
-  if (e.kind === 'http') return new GCalError('http', `Google Drive respondió con un error (${e.status}).`, e.status);
+  if (e.kind === 'http' && e.status) return new GCalError('http', `Google Drive respondió con un error (${e.status}).`, e.status);
   return e;
 }
 

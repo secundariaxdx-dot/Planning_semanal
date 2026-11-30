@@ -2,7 +2,7 @@
 // Estrategia: se responde con la copia guardada y, a la vez, se descarga la
 // versión nueva en segundo plano. Si algo ha cambiado, se avisa a la app
 // para que ofrezca recargar.
-const CACHE = 'planning-semanal-v9';
+const CACHE = 'planning-semanal-v10';
 const ASSETS = [
   './',
   'index.html',
@@ -14,6 +14,7 @@ const ASSETS = [
   'notes.js',
   'gdrive.js',
   'study.js',
+  'localfiles.js',
   'manifest.webmanifest',
   'icons/icon.svg',
   'icons/icon-192.png',
