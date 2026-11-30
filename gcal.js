@@ -11,8 +11,6 @@ const KEY = 'planning-semanal:gcal';
 const CACHE_KEY = 'planning-semanal:gcal-events';
 const API = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 const SCOPE = 'https://www.googleapis.com/auth/calendar.events';
-// Solo los archivos que crea la propia app (no da acceso al resto de tu Drive).
-export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
 const CLIENT_ID_RE = /^[\w-]+(\.[\w-]+)*\.apps\.googleusercontent\.com$/;
 const MAX_CACHED_WEEKS = 8;
@@ -47,7 +45,7 @@ export class GCalError extends Error {
   }
 }
 
-async function failFrom(res) {
+export async function failFrom(res) {
   let reason = '';
   let detail = '';
   try {
@@ -76,7 +74,7 @@ async function failFrom(res) {
 // ---------------------------------------------------------------- Google Identity Services
 
 let gisPromise = null;
-function loadGis() {
+export function loadGis() {
   if (globalThis.google?.accounts?.oauth2) return Promise.resolve();
   if (gisPromise) return gisPromise;
   gisPromise = new Promise((resolve, reject) => {
@@ -144,8 +142,6 @@ export class GCal {
     this.token = typeof s.token === 'string' ? s.token : '';
     this.expiresAt = Number(s.expiresAt) || 0;
     this.connected = !!s.connected && !!this.clientId;
-    this.wantDrive = !!s.wantDrive; // el usuario activó los apuntes en Drive
-    this.driveOk = !!s.driveOk;     // y Google concedió el permiso
     this.state = this.connected ? (this.#tokenOk() ? 'ok' : 'reauth') : 'off';
     this.weeks = new Map(); // lunes (AAAA-MM-DD) → { at, events: Map id → evento }
     this.lastDetail = '';
@@ -166,7 +162,6 @@ export class GCal {
   #save() {
     writeJson(KEY, {
       clientId: this.clientId, token: this.token, expiresAt: this.expiresAt, connected: this.connected,
-      wantDrive: this.wantDrive, driveOk: this.driveOk,
     });
   }
 
@@ -194,7 +189,7 @@ export class GCal {
       const done = (fn, v) => { clearTimeout(timer); fn(v); };
       const client = google.accounts.oauth2.initTokenClient({
         client_id: this.clientId,
-        scope: this.wantDrive ? `${SCOPE} ${DRIVE_SCOPE}` : SCOPE,
+        scope: SCOPE,
         callback: (r) => {
           if (r.error) return done(reject, new GCalError('auth', 'No se pudo conectar con Google (' + r.error + ').'));
           if (!google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) {
@@ -216,7 +211,6 @@ export class GCal {
     if (gen !== this.gen) throw new GCalError('auth', 'Se desconectó mientras tanto.');
     this.token = r.access_token;
     this.expiresAt = Date.now() + (Number(r.expires_in) || 3600) * 1000;
-    this.driveOk = this.wantDrive && google.accounts.oauth2.hasGrantedAllScopes(r, DRIVE_SCOPE);
     this.#save();
   }
 
@@ -236,7 +230,6 @@ export class GCal {
     this.token = '';
     this.expiresAt = 0;
     this.connected = false;
-    this.driveOk = false;
     this.weeks.clear();
     try { localStorage.removeItem(CACHE_KEY); } catch { /* ignorar */ }
     this.state = this.clientId ? 'idle' : 'off';
@@ -313,21 +306,6 @@ export class GCal {
     return this.token;
   }
 
-  /** Pide también el permiso de Drive (abre la ventana de Google: llamar desde un clic). */
-  async enableDrive() {
-    if (!this.connected) throw new GCalError('auth', 'Primero conecta Google en Ajustes.');
-    this.wantDrive = true;
-    this.#save();
-    try {
-      await this.#acquire('consent', this.gen);
-    } catch (e) {
-      this.wantDrive = false; // no estropear la conexión del calendario si Drive falla
-      this.#save();
-      throw e;
-    }
-    this.#setState('ok');
-    if (!this.driveOk) throw new GCalError('perm', 'No se concedió el permiso de Google Drive. Vuelve a intentarlo marcando la casilla de Drive.');
-  }
 
   // ---------- lectura
 

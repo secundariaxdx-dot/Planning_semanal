@@ -86,7 +86,10 @@ Para activarlo (una vez), además de lo del calendario:
 
 1. En Google Cloud, activa la **API de Google Drive**: <https://console.cloud.google.com/apis/library/drive.googleapis.com>.
 2. En *Google Auth Platform → Acceso a los datos*, añade el permiso `.../auth/drive.file`.
-3. En la app, pulsa **Activar apuntes en Drive** en cualquier asignatura y acepta el permiso de Drive.
+3. En la app, pulsa **Conectar Drive** en cualquier asignatura (o en Ajustes) y **elige la cuenta**. Puede ser distinta a la del calendario, por ejemplo la de la universidad.
+4. Si usas otra cuenta (p. ej. la de la uni), añádela antes como **usuario de prueba** en *Google Auth Platform → Público*.
+
+Calendario y Drive tienen inicios de sesión independientes: desconectar uno no afecta al otro. En Ajustes → *Apuntes en Google Drive* puedes ver con qué cuenta está y cambiarla. Algunas universidades no dejan usar su cuenta en apps propias (verás «Acceso bloqueado» o «Esta app está bloqueada»); en ese caso usa tu cuenta personal para los apuntes.
 
 El permiso `drive.file` solo deja a la app ver los archivos que ella misma sube; no puede ver ni tocar el resto de tu Drive. Los archivos que metas a mano en esa carpeta desde Drive no aparecerán en la app: súbelos desde la app.
 

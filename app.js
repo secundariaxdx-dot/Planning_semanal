@@ -1128,8 +1128,21 @@ function refreshGcalSettings() {
   else { info.classList.add('error'); info.textContent = gcal.lastDetail || 'Hay un problema con Google Calendar.'; }
 }
 
+function refreshDriveSettings() {
+  const info = $('#driveInfo');
+  info.className = 'sync-info';
+  const st = drive.status;
+  $('#driveDisconnect').hidden = st !== 'on';
+  $('#driveConnect').textContent = st === 'on' ? 'Cambiar de cuenta' : 'Conectar Drive';
+  $('#driveConnect').disabled = st === 'off';
+  if (st === 'off') info.textContent = 'Primero pega el Client ID de Google (arriba).';
+  else if (st === 'ask') info.textContent = 'Drive no está conectado. Al conectar podrás elegir la cuenta.';
+  else { info.classList.add('ok'); info.textContent = `Conectado${drive.email ? ` con ${drive.email}` : ''}.`; }
+}
+
 function openSettings() {
   if (settingsDialog.open) return;
+  refreshDriveSettings();
   $('#tokenInput').value = '';
   $('#gcalOrigin').textContent = location.origin;
   $('#gcalClientId').value = gcal.clientId;
@@ -1194,10 +1207,22 @@ $('#gcalConnect').addEventListener('click', async () => {
   refreshGcalSettings();
 });
 
+$('#driveConnect').addEventListener('click', async () => {
+  const info = $('#driveInfo');
+  info.className = 'sync-info';
+  info.textContent = 'Abriendo la ventana de Google… elige la cuenta para los apuntes.';
+  try { await drive.enable(); refreshDriveSettings(); }
+  catch (e) { info.className = 'sync-info error'; info.textContent = e.message; }
+});
+$('#driveDisconnect').addEventListener('click', () => {
+  if (!confirm('¿Desconectar Google Drive? Tus apuntes siguen en Drive; solo dejan de verse aquí.')) return;
+  drive.disconnect();
+  refreshDriveSettings();
+});
+
 $('#gcalDisconnect').addEventListener('click', () => {
   if (!confirm('¿Desconectar Google Calendar? Tus eventos de Google no se borran; solo dejan de verse aquí.')) return;
   gcal.disconnect();
-  drive.forget();
   render();
   refreshGcalSettings();
 });

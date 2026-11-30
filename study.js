@@ -184,9 +184,9 @@ export function createStudy(ctx) {
         el('h2', {}, 'Asignaturas'),
         el('span', { class: 'spacer' }),
         drive.status === 'on' ? el('a', {
-          class: 'link-btn', href: 'https://drive.google.com/drive/search?q=' + encodeURIComponent('Planning semanal · Apuntes'),
-          target: '_blank', rel: 'noopener', title: 'Abrir la carpeta de apuntes en Google Drive',
-        }, 'Abrir Drive ↗') : null,
+          class: 'link-btn', href: drive.withAccount('https://drive.google.com/drive/search?q=' + encodeURIComponent('Planning semanal · Apuntes')),
+          target: '_blank', rel: 'noopener', title: `Abrir la carpeta de apuntes en Google Drive${drive.email ? ` (${drive.email})` : ''}`,
+        }, drive.email ? `Drive: ${drive.email} ↗` : 'Abrir Drive ↗') : null,
         el('button', { type: 'button', class: 'pill-btn small', onclick: () => openSubjectDialog(null) }, '+ Asignatura')),
       unlinked.length ? el('div', { class: 'banner' },
         el('span', {}, `Tienes ${plural(unlinked.length, 'examen', 'exámenes')} sin asignatura.`),
@@ -321,10 +321,16 @@ export function createStudy(ctx) {
       driveLink = el('button', { type: 'button', class: 'link-btn', onclick: ctx.openSettings, title: 'Para tener los apuntes en todos tus dispositivos' }, 'Conectar Google');
     } else if (st === 'ask') {
       driveLink = el('button', {
-        type: 'button', class: 'link-btn', title: 'Para tener los apuntes en todos tus dispositivos', onclick: async () => {
-          try { await drive.enable(); toast('Apuntes en Google Drive activados.'); } catch (e) { toast(e.message, { duration: 8000 }); }
+        type: 'button', class: 'link-btn', title: 'Elige la cuenta de Google (puede ser la de la universidad) para tener los apuntes en todos tus dispositivos',
+        onclick: async () => {
+          try { await drive.enable(); toast(`Drive conectado${drive.email ? ` con ${drive.email}` : ''}.`); } catch (e) { toast(e.message, { duration: 9000 }); }
         },
-      }, 'Activar Drive');
+      }, 'Conectar Drive');
+    } else if (drive.needsAuth) {
+      driveLink = el('button', {
+        type: 'button', class: 'link-btn', title: 'La sesión de Drive caducó',
+        onclick: async () => { try { await drive.reconnect(); } catch (e) { toast(e.message, { duration: 8000 }); } },
+      }, 'Reconectar Drive');
     } else if (locals.length) {
       driveLink = el('button', {
         type: 'button', class: 'link-btn', title: 'Subir a Google Drive los archivos guardados solo en este dispositivo',
@@ -344,13 +350,13 @@ export function createStudy(ctx) {
     return el('div', { class: 'files' },
       el('div', { class: 'files-head' },
         el('span', { class: 'files-title' }, `Apuntes${total ? ` (${total})` : ''}`),
-        folder ? el('a', { class: 'link-btn', href: `https://drive.google.com/drive/folders/${folder}`, target: '_blank', rel: 'noopener' }, 'Carpeta ↗') : null,
+        folder ? el('a', { class: 'link-btn', href: drive.withAccount(`https://drive.google.com/drive/folders/${folder}`), target: '_blank', rel: 'noopener' }, 'Carpeta ↗') : null,
         el('span', { class: 'spacer' }),
         driveLink,
         addBtn),
       total || uploads.length ? el('ul', { class: 'file-list' },
         files.map((f) => el('li', { class: 'file' },
-          el('a', { class: 'file-link', href: f.link, target: '_blank', rel: 'noopener', title: `Abrir ${f.name} en Google Drive` },
+          el('a', { class: 'file-link', href: drive.withAccount(f.link), target: '_blank', rel: 'noopener', title: `Abrir ${f.name} en Google Drive` },
             el('span', { class: 'file-ext' }, extOf(f)),
             el('span', { class: 'file-name' }, f.name)),
           el('span', { class: 'file-size' }, fmtSize(f.size)),

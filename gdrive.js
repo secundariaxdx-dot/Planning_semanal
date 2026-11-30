@@ -8,8 +8,10 @@
 // Drive es la fuente de verdad: aquí solo se guarda una lista en caché para verla sin
 // conexión. Borrar un apunte lo manda a la papelera de Drive (se puede recuperar 30 días).
 
-import { GCalError } from './gcal.js';
+import { GCalError, failFrom, loadGis } from './gcal.js';
 
+const SCOPE = 'https://www.googleapis.com/auth/drive.file'; // solo los archivos que crea la app
+const AUTH_KEY = 'planning-semanal:gdrive-auth';
 const FILES = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 const FOLDER = 'application/vnd.google-apps.folder';
@@ -22,56 +24,172 @@ const q = (s) => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 /** Errores de Drive con mensajes propios (los genéricos hablan del calendario). */
 function driveError(e) {
   if (!(e instanceof GCalError)) return new GCalError('http', 'No se pudo completar la operación en Google Drive.');
-  if (e.kind === 'setup') return new GCalError('setup', 'La API de Google Drive no está activada en tu proyecto de Google Cloud (mira Ajustes → Google).', e.status);
-  if (e.kind === 'perm' || e.kind === 'denied') return new GCalError('perm', 'Falta el permiso de Google Drive. Pulsa «Activar apuntes en Drive» y marca la casilla de Drive.', e.status);
+  if (e.kind === 'setup') return new GCalError('setup', 'La API de Google Drive no está activada en tu proyecto de Google Cloud.', e.status);
+  if (e.kind === 'perm' || e.kind === 'denied') return new GCalError('perm', 'Google no dio permiso para usar Drive. Pulsa «Reconectar Drive» y acepta el permiso de Drive.', e.status);
+  if (e.kind === 'auth') return new GCalError('auth', 'La sesión de Drive ha caducado. Pulsa «Reconectar Drive».', e.status);
   if (e.kind === 'gone') return new GCalError('gone', 'Ese archivo ya no está en Drive.', e.status);
   if (e.kind === 'offline') return new GCalError('offline', 'Sin conexión con Google Drive.');
   if (e.kind === 'http' && e.status) return new GCalError('http', `Google Drive respondió con un error (${e.status}).`, e.status);
   return e;
 }
 
+/**
+ * Drive tiene su propio inicio de sesión, independiente del calendario: así los apuntes
+ * pueden ir en una cuenta (p. ej. la de la universidad) y el calendario en otra.
+ */
 export class GDrive {
   constructor(gcal, { onChange }) {
-    this.gcal = gcal;
+    this.gcal = gcal; // solo para el Client ID
     this.onChange = onChange;
     this.files = new Map(); // subjectId → [archivo]
-    this.uploads = [];      // { id, subjectId, name, pct, error? }
+    this.uploads = [];      // { id, subjectId, name, pct }
     this.loadedAt = 0;
     this.lastError = '';
+    this.needsAuth = false; // la sesión caducó: hace falta un clic en «Reconectar Drive»
     this.folders = new Map(); // 'root' | subjectId → id de carpeta
+    this.gen = 0;
+    let a = null;
+    try { a = JSON.parse(localStorage.getItem(AUTH_KEY)); } catch { /* nada */ }
+    this.connected = !!a?.connected;
+    this.token = a?.token || '';
+    this.expiresAt = Number(a?.expiresAt) || 0;
+    this.email = a?.email || '';
     try {
       const raw = JSON.parse(localStorage.getItem(CACHE_KEY));
       if (raw && typeof raw === 'object') for (const [k, v] of Object.entries(raw)) if (Array.isArray(v)) this.files.set(k, v);
     } catch { /* sin caché */ }
   }
 
-  /** off: Google sin conectar · ask: falta activar Drive · on */
+  /** off: falta el Client ID de Google · ask: Drive sin conectar · on */
   get status() {
-    if (!this.gcal.connected) return 'off';
-    if (!this.gcal.wantDrive || !this.gcal.driveOk) return 'ask';
+    if (!this.gcal.clientId) return 'off';
+    if (!this.connected) return 'ask';
     return 'on';
   }
 
   filesOf(subjectId) { return this.files.get(subjectId) || []; }
 
+  /** Enlace a Drive abierto con la cuenta correcta (aunque el navegador tenga otra por defecto). */
+  withAccount(url) {
+    if (!this.email) return url;
+    return `${url}${url.includes('?') ? '&' : '?'}authuser=${encodeURIComponent(this.email)}`;
+  }
+
+  #saveAuth() {
+    try {
+      localStorage.setItem(AUTH_KEY, JSON.stringify({ connected: this.connected, token: this.token, expiresAt: this.expiresAt, email: this.email }));
+    } catch { /* ignorar */ }
+  }
+
   #saveCache() {
     try { localStorage.setItem(CACHE_KEY, JSON.stringify(Object.fromEntries(this.files))); } catch { /* sin espacio */ }
   }
 
-  async #api(url, init = {}, interactive = false) {
-    try { return await this.gcal.api(url, init, { interactive }); } catch (e) { throw driveError(e); }
+  #tokenOk() { return !!this.token && Date.now() < this.expiresAt - 60_000; }
+
+  // ---------- inicio de sesión (propio de Drive)
+
+  async #acquire(prompt) {
+    if (!this.gcal.clientId) throw new GCalError('setup', 'Primero pega el Client ID de Google en Ajustes.');
+    await loadGis();
+    const gen = this.gen;
+    const r = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new GCalError('auth', 'Google no ha respondido. Inténtalo de nuevo.')), 120_000);
+      const done = (fn, v) => { clearTimeout(timer); fn(v); };
+      const client = google.accounts.oauth2.initTokenClient({
+        client_id: this.gcal.clientId,
+        scope: SCOPE,
+        ...(this.email && prompt !== 'select_account' ? { hint: this.email } : {}),
+        callback: (res) => {
+          if (res.error) {
+            return done(reject, new GCalError('auth', res.error === 'access_denied'
+              ? 'Google denegó el acceso. Si es una cuenta de la universidad, puede que la universidad no permita esta app (mira la ayuda).'
+              : `No se pudo conectar con Google Drive (${res.error}).`));
+          }
+          if (!google.accounts.oauth2.hasGrantedAllScopes(res, SCOPE)) {
+            return done(reject, new GCalError('perm', 'Hace falta aceptar el permiso de Google Drive.'));
+          }
+          done(resolve, res);
+        },
+        error_callback: (e) => done(reject, new GCalError('auth',
+          e?.type === 'popup_closed' ? 'Cerraste la ventana de Google antes de terminar.'
+            : e?.type === 'popup_failed_to_open' ? 'El navegador bloqueó la ventana de Google. Permite las ventanas emergentes e inténtalo de nuevo.'
+              : 'No se pudo conectar con Google Drive.')),
+      });
+      client.requestAccessToken({ prompt });
+    });
+    if (gen !== this.gen) throw new GCalError('auth', 'Se desconectó mientras tanto.');
+    this.token = r.access_token;
+    this.expiresAt = Date.now() + (Number(r.expires_in) || 3600) * 1000;
+    this.needsAuth = false;
+    this.#saveAuth();
   }
 
-  /** Activa Drive (pide el permiso: llamar desde un clic). */
+  /** Conecta Drive eligiendo la cuenta (llamar desde un clic). */
   async enable() {
-    await this.gcal.enableDrive();
+    const switching = this.connected;
+    await this.#acquire('select_account');
+    try {
+      const me = await (await this.#api('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)', {}, true)).json();
+      const email = me?.user?.emailAddress || '';
+      if (switching && email !== this.email) { this.files.clear(); this.folders.clear(); this.#saveCache(); }
+      this.email = email;
+    } catch (e) {
+      this.token = ''; this.#saveAuth();
+      throw e;
+    }
+    this.connected = true;
+    this.#saveAuth();
     await this.load(true);
   }
 
-  forget() {
+  /** Renueva la sesión caducada (llamar desde un clic). */
+  async reconnect() {
+    await this.#acquire('');
+    await this.load(true);
+  }
+
+  disconnect() {
+    try { if (this.token && globalThis.google?.accounts?.oauth2) google.accounts.oauth2.revoke(this.token, () => {}); } catch { /* ignorar */ }
+    this.gen++;
+    this.connected = false;
+    this.token = '';
+    this.expiresAt = 0;
+    this.email = '';
+    this.needsAuth = false;
+    this.lastError = '';
     this.files.clear();
     this.folders.clear();
+    this.#saveAuth();
     try { localStorage.removeItem(CACHE_KEY); } catch { /* ignorar */ }
+    this.onChange();
+  }
+
+  /** Token válido (para la subida con barra de progreso). */
+  async accessToken({ interactive = false } = {}) {
+    if (!this.#tokenOk()) {
+      if (!interactive) { this.needsAuth = true; throw driveError(new GCalError('auth', '')); }
+      await this.#acquire('');
+    }
+    return this.token;
+  }
+
+  async #api(url, init = {}, interactive = false, retry = true) {
+    if (!this.connected && !this.token) throw new GCalError('auth', 'Google Drive no está conectado.');
+    await this.accessToken({ interactive });
+    let res;
+    try {
+      res = await fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${this.token}` } });
+    } catch {
+      throw driveError(new GCalError('offline', ''));
+    }
+    if (res.ok) return res;
+    if (res.status === 401 && retry) {
+      this.token = ''; this.expiresAt = 0; this.#saveAuth();
+      if (!interactive) { this.needsAuth = true; throw driveError(new GCalError('auth', '')); }
+      return this.#api(url, init, interactive, false);
+    }
+    throw driveError(await failFrom(res));
   }
 
   // ---------- lectura
@@ -79,7 +197,7 @@ export class GDrive {
   /** Descarga la lista de apuntes (de todas las asignaturas, en una sola petición). */
   async load(interactive = false) {
     if (this.status !== 'on') return false;
-    const gen = this.gcal.gen;
+    const gen = this.gen;
     const found = new Map();
     try {
       let pageToken = '';
@@ -106,7 +224,7 @@ export class GDrive {
       this.onChange();
       return false;
     }
-    if (gen !== this.gcal.gen) return false; // se desconectó mientras tanto
+    if (gen !== this.gen) return false; // se desconectó mientras tanto
     this.files = found;
     this.loadedAt = Date.now();
     this.lastError = '';
@@ -209,7 +327,7 @@ export class GDrive {
     }, true);
     const location = start.headers.get('Location');
     if (!location) throw new GCalError('http', 'Google Drive no devolvió la dirección de subida.');
-    const token = await this.gcal.accessToken({ interactive: true });
+    const token = await this.accessToken({ interactive: true });
 
     const created = await new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
