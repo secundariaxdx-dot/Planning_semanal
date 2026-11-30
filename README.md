@@ -103,7 +103,16 @@ El apartado **Notas** funciona como las notas de Apple. La barra de arriba tiene
 - **Pasar pendientes.** Las tareas y los objetivos sin hacer se *mueven* a la semana siguiente (dejan de estar en la actual). Los objetivos empezados siguen en naranja.
 - **Limpieza.** Las marcas internas de elementos borrados se eliminan a los 60 días, para que el archivo no crezca sin límite.
 
-## Privacidad
+## Privacidad y seguridad
+
+- **Permisos mínimos.** Calendario: `calendar.events` (solo eventos). Drive: `drive.file` (solo los archivos que sube la propia app; no ve el resto de tu Drive). La app nunca ve tus contraseñas: el inicio de sesión lo hace Google en su propia ventana.
+- **Sin secretos en el código.** El repositorio es público, pero no contiene el Client ID ni ningún token. Los permisos de Google duran 1 hora y se guardan solo en tu navegador.
+- **Política de seguridad (CSP).** La página solo puede cargar su propio código y el inicio de sesión de Google, y solo puede enviar datos a Google y a GitHub. Si algo malicioso se colara (p. ej. en el título de un evento), no podría ejecutarse ni mandar tus datos a otro sitio.
+- **Todo lo que llega de fuera se muestra como texto** (eventos, nombres de archivo, notas sincronizadas): no se interpreta como código. Las notas con formato pasan por un filtro que solo admite negrita, listas, etc.
+- **Archivos «Solo aquí».** Los PDF, imágenes, texto, audio y vídeo se abren en una pestaña; cualquier otro tipo (HTML, SVG…) se descarga en vez de abrirse, porque podría ejecutar código.
+- **Protección contra «clickjacking».** La app no funciona metida dentro de otra web.
+- **Revisa de vez en cuando** las apps con acceso a tus cuentas: <https://myaccount.google.com/permissions> (Google) y <https://github.com/settings/tokens> (GitHub). Desde ahí puedes quitar el acceso al instante.
+
 
 - El Client ID y el permiso temporal de Google (1 hora) se guardan solo en el navegador de cada dispositivo. El permiso permite ver y editar eventos de tu calendario.
 - El token se guarda solo en el navegador de cada dispositivo y únicamente da acceso a tus gists.
@@ -125,4 +134,5 @@ El apartado **Notas** funciona como las notas de Apple. La barra de arriba tiene
 | `localfiles.js` | Apuntes guardados solo en este dispositivo |
 | `gdrive.js` | Apuntes en Google Drive |
 | `gcal.js` | Conexión con Google Calendar (inicio de sesión, leer, crear, editar y borrar eventos) |
+| `theme.js` | Tema claro/oscuro y protección contra clickjacking |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Uso sin conexión e instalación como app |

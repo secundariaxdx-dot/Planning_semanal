@@ -4,6 +4,8 @@
 // todos los dispositivos hay que pasarlos a Drive (botón «Pasar a Drive»).
 
 const DB = 'planning-semanal-files';
+// Tipos que el navegador muestra sin ejecutar código (todo lo demás se descarga).
+const SAFE_INLINE = /^(application\/pdf|image\/(png|jpe?g|gif|webp|avif|bmp)|text\/plain|audio\/[\w.+-]+|video\/[\w.+-]+)$/;
 const STORE = 'files';
 
 function openDb() {
@@ -90,16 +92,24 @@ export class LocalFiles {
     this.onChange();
   }
 
-  /** Abre el archivo en una pestaña nueva (la pestaña se abre ya, para que el navegador no la bloquee). */
+  /**
+   * Abre el archivo en una pestaña nueva (la pestaña se abre ya, para que el navegador no la bloquee).
+   * Seguridad: solo se muestran directamente PDF, imágenes normales, texto, audio y vídeo. Cualquier
+   * otro tipo (HTML, SVG, XML…) podría ejecutar código con acceso a la app, así que se descarga.
+   */
   async open(id) {
     const win = window.open('', '_blank');
     try {
       const rec = await this.get(id);
       if (!rec) throw new Error('missing');
-      const url = URL.createObjectURL(rec.blob);
-      if (win) {
+      const type = String(rec.blob.type || rec.mimeType || '').toLowerCase().split(';')[0].trim();
+      const inline = SAFE_INLINE.test(type);
+      const url = URL.createObjectURL(inline ? new Blob([rec.blob], { type }) : new Blob([rec.blob], { type: 'application/octet-stream' }));
+      if (inline && win) {
+        win.opener = null;
         win.location.href = url;
       } else {
+        win?.close();
         const a = document.createElement('a');
         a.href = url;
         a.download = rec.name;

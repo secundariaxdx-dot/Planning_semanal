@@ -21,6 +21,11 @@ const CACHE_KEY = 'planning-semanal:drive-files';
 
 const q = (s) => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
+/** Solo enlaces https a Drive/Docs de Google; cualquier otra cosa se cambia por el enlace estándar. */
+const safeLink = (link, id) => (/^https:\/\/(drive|docs)\.google\.com\//.test(String(link || '')) ? link
+  : `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`);
+const safeId = (id) => /^[\w-]{10,200}$/.test(String(id || ''));
+
 /** Errores de Drive con mensajes propios (los genéricos hablan del calendario). */
 function driveError(e) {
   if (!(e instanceof GCalError)) return new GCalError('http', 'No se pudo completar la operación en Google Drive.');
@@ -56,7 +61,11 @@ export class GDrive {
     this.email = a?.email || '';
     try {
       const raw = JSON.parse(localStorage.getItem(CACHE_KEY));
-      if (raw && typeof raw === 'object') for (const [k, v] of Object.entries(raw)) if (Array.isArray(v)) this.files.set(k, v);
+      if (raw && typeof raw === 'object') {
+        for (const [k, v] of Object.entries(raw)) {
+          if (Array.isArray(v)) this.files.set(k, v.filter((f) => f && safeId(f.id)).map((f) => ({ ...f, link: safeLink(f.link, f.id), folder: safeId(f.folder) ? f.folder : '' })));
+        }
+      }
     } catch { /* sin caché */ }
   }
 
@@ -373,8 +382,8 @@ function slim(f) {
     name: f.name || 'Sin nombre',
     mimeType: f.mimeType || '',
     size: Number(f.size) || 0,
-    link: f.webViewLink || `https://drive.google.com/file/d/${f.id}/view`,
-    folder: f.parents?.[0] || '',
+    link: safeLink(f.webViewLink, f.id),
+    folder: safeId(f.parents?.[0]) ? f.parents[0] : '',
     modified: f.modifiedTime || '',
   };
 }

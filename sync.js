@@ -202,7 +202,7 @@ export class GistSync {
     } else {
       const file = res.data.files && res.data.files[FILE];
       content = file ? file.content : '';
-      if (file && file.truncated && file.raw_url) {
+      if (file && file.truncated && /^https:\/\/gist\.githubusercontent\.com\//.test(file.raw_url || '')) {
         content = await (await fetch(file.raw_url, { cache: 'no-store' })).text();
       }
       this.remote = res.etag ? { etag: res.etag, content } : null;

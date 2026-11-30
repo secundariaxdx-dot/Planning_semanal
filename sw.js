@@ -2,10 +2,11 @@
 // Estrategia: se responde con la copia guardada y, a la vez, se descarga la
 // versión nueva en segundo plano. Si algo ha cambiado, se avisa a la app
 // para que ofrezca recargar.
-const CACHE = 'planning-semanal-v11';
+const CACHE = 'planning-semanal-v12';
 const ASSETS = [
   './',
   'index.html',
+  'theme.js',
   'styles.css',
   'app.js',
   'store.js',
