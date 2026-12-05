@@ -70,8 +70,11 @@ El botón **🎓 Modo examen** (arriba) cambia la pantalla a un panel de estudio
 - **Calendario** de las próximas 6 semanas con los días de examen en el color de su asignatura. Pulsa un día libre para añadir un examen esa fecha.
 - **Exámenes** con su cuenta atrás (rojo si quedan menos de 2 semanas).
 - **Temporizador** de estudio (25 min + 5 de descanso, o 50 + 10). Cuenta las sesiones del día.
-- **Asignaturas**: crea una por examen (o pulsa «Crear asignaturas» y se crean solas a partir de tus exámenes). Añade sus temas uno a uno o **pega la lista entera** del temario. Cada tema tiene tres estados (pulsa el círculo): pendiente ○ → estudiado ◐ → repasado ●. La tarjeta muestra el porcentaje y el ritmo que necesitas para llegar («Para llegar: 1,5 al día» = estudiar o repasar 1,5 temas al día).
-- **Plan de hoy**: la app sugiere qué estudiar hoy según lo que te queda y lo cerca que está cada examen. El ✓ marca el tema como estudiado o repasado.
+- **Asignaturas**: crea una por examen (o pulsa «Crear asignaturas» y se crean solas a partir de tus exámenes). Añade sus temas y tareas uno a uno o **pega la lista entera** del temario. Hay dos tipos (se cambian pulsando el tema):
+  - **Estudiar y repasar** (círculo): pendiente ○ → estudiado ◐ → repasado ●. Cuenta dos pasos.
+  - **Una sola vez** (casilla): hecha o no, para cosas como «Hacer examen 2024» o «Entregar práctica». Cuenta un paso. La app lo adivina al escribirlo («Hacer…», «Entregar…», «Examen 2024»…).
+  La tarjeta muestra el porcentaje y el ritmo que necesitas para llegar («Para llegar: 1,5 al día» = 1,5 pasos al día).
+- **Plan de hoy**: la app sugiere qué hacer hoy según lo que te queda y lo cerca que está cada examen. Puedes **marcar** (✓), **quitar** (✕) o **añadir** cualquier tema con el desplegable; en cuanto lo tocas pasa a ser **tu plan del día** (se guarda, se sincroniza y no cambia solo; lo hecho queda tachado). «↺ Sugerir» vuelve a la sugerencia.
 - **Hoy** y **Objetivos de la semana**: los mismos de tu planning, para no tener que cambiar de pantalla.
 
 ### Apuntes

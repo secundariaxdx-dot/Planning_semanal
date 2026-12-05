@@ -7,6 +7,19 @@
 //  · Derecha: plan sugerido para hoy, tareas y eventos de hoy y objetivos de la semana.
 
 const STATUS = ['Pendiente', 'Estudiado', 'Repasado'];
+const ACTION = { study: 'Estudiar', review: 'Repasar', do: 'Hacer' };
+
+// Tipo de cada tema: 'two' = estudiar y luego repasar (dos pasos) · 'one' = tarea de una vez (hecha o no).
+const isOne = (t) => t.kind === 'one';
+const stepsOf = (t) => (isOne(t) ? 1 : 2);
+const doneStepsOf = (t) => (isOne(t) ? (t.status === 2 ? 1 : 0) : t.status);
+const statusLabel = (t) => (isOne(t) ? (t.status === 2 ? 'Hecho' : 'Pendiente') : STATUS[t.status]);
+const nextStatus = (t) => (isOne(t) ? (t.status === 2 ? 0 : 2) : (t.status + 1) % 3);
+/** Lo siguiente que toca con ese tema (o null si ya está terminado). */
+const nextAction = (t) => (t.status === 2 ? null : isOne(t) ? 'do' : t.status === 0 ? 'study' : 'review');
+/** Adivina si algo es una tarea de una vez («Hacer examen 2024», «Entregar práctica»…). */
+const ONE_TIME = /^(hacer|entregar|enviar|resolver|completar|terminar|acabar|corregir|imprimir|pedir|preguntar|ir|mirar|ver|leer|buscar|preparar|subir|descargar|revisar|repasar|simulacro|entrega|pr[aá]ctica|ejercicios?|problemas?|test|cuestionario|quiz)\b|\b(ex[aá]men(es)?|simulacro|modelo|parcial|convocatoria)\b.*\b(19|20)\d{2}\b|\b(19|20)\d{2}\b.*\bex[aá]men/i;
+export const guessKind = (text) => (ONE_TIME.test(text.trim()) ? 'one' : 'two');
 export const SUBJECT_COLORS = ['#2f6fdf', '#1f9d8f', '#e8790c', '#c93a7a', '#7a5af8', '#2e9d5b', '#d9534f', '#a07a12'];
 const TIMER_KEY = 'planning-semanal:timer';
 
@@ -39,14 +52,18 @@ export function createStudy(ctx) {
   const subjectOfExam = (examId) => liveSubjects().find((s) => s.examId === examId) || null;
   const tone = (n) => (n < 0 ? 'past' : n < 14 ? 'soon' : 'far');
 
+  /** Progreso: cada tema cuenta 2 pasos (estudiar + repasar) y cada tarea de una vez, 1. */
   function progressOf(topics) {
-    const units = topics.reduce((a, t) => a + (2 - t.status), 0);
-    const pct = topics.length ? Math.round((topics.reduce((a, t) => a + t.status, 0) / (2 * topics.length)) * 100) : 0;
+    const total = topics.reduce((a, t) => a + stepsOf(t), 0);
+    const done = topics.reduce((a, t) => a + doneStepsOf(t), 0);
     return {
-      pct, units,
-      pending: topics.filter((t) => t.status === 0).length,
-      studied: topics.filter((t) => t.status === 1).length,
-      reviewed: topics.filter((t) => t.status === 2).length,
+      pct: total ? Math.round((done / total) * 100) : 0,
+      units: total - done,
+      pending: topics.filter((t) => !isOne(t) && t.status === 0).length,
+      studied: topics.filter((t) => !isOne(t) && t.status === 1).length,
+      reviewed: topics.filter((t) => !isOne(t) && t.status === 2).length,
+      tasks: topics.filter(isOne).length,
+      tasksDone: topics.filter((t) => isOne(t) && t.status === 2).length,
     };
   }
 
@@ -70,7 +87,7 @@ export function createStudy(ctx) {
     let order = last ? last.order + 1 : 0;
     for (const text of texts) {
       const id = ctx.uid();
-      S().topics[id] = { id, subjectId: sid, text, status: 0, order: order++, updatedAt: ctx.stamp() };
+      S().topics[id] = { id, subjectId: sid, text, status: 0, order: order++, updatedAt: ctx.stamp(), ...(guessKind(text) === 'one' ? { kind: 'one' } : {}) };
     }
   }
 
@@ -218,7 +235,7 @@ export function createStudy(ctx) {
     if (!topics.length) pace = 'Añade los temas para ver tu progreso.';
     else if (!exam) pace = 'Vincula el examen (✎) para saber qué ritmo llevar.';
     else if (n < 0) pace = 'Examen hecho ✓';
-    else if (!p.units) { pace = '¡Todo repasado! 🎉'; paceCls = 'good'; }
+    else if (!p.units) { pace = '¡Todo listo! 🎉'; paceCls = 'good'; }
     else if (n === 0) { pace = 'El examen es hoy. ¡Mucho ánimo!'; paceCls = 'warn'; }
     else {
       const rate = p.units / n;
@@ -227,7 +244,7 @@ export function createStudy(ctx) {
     }
 
     const addInput = el('input', {
-      id: `topic-add-${s.id}`, placeholder: 'Añadir tema… (puedes pegar una lista)', 'aria-label': `Añadir tema a ${s.name}`,
+      id: `topic-add-${s.id}`, placeholder: 'Añadir tema o tarea… (puedes pegar una lista)', 'aria-label': `Añadir tema o tarea a ${s.name}`,
       enterkeyhint: 'done', autocomplete: 'off',
     });
     addInput.addEventListener('paste', (e) => {
@@ -255,10 +272,12 @@ export function createStudy(ctx) {
           el('span', { style: `width:${p.pct}%` })),
         el('span', { class: 'pct' }, `${p.pct}%`)),
       topics.length ? el('p', { class: 'subject-stats' },
-        el('span', { class: 'st st0' }, `${p.pending} pendientes`),
-        el('span', { class: 'st st1' }, `${p.studied} estudiados`),
-        el('span', { class: 'st st2' }, `${p.reviewed} repasados`)) : null,
-      el('p', { class: `subject-pace ${paceCls}`, title: 'Cada tema cuenta dos pasos: estudiarlo y repasarlo. Esto es cuántos pasos al día necesitas hasta el examen.' }, pace),
+        topics.length > p.tasks ? [
+          el('span', { class: 'st st0' }, `${p.pending} pendientes`),
+          el('span', { class: 'st st1' }, `${p.studied} estudiados`),
+          el('span', { class: 'st st2' }, `${p.reviewed} repasados`)] : null,
+        p.tasks ? el('span', { class: 'st sttask' }, `${p.tasksDone}/${p.tasks} ${p.tasks === 1 ? 'tarea hecha' : 'tareas hechas'}`) : null) : null,
+      el('p', { class: `subject-pace ${paceCls}`, title: 'Cada tema cuenta dos pasos (estudiarlo y repasarlo) y cada tarea de una vez, uno. Esto es cuántos pasos al día necesitas hasta el examen.' }, pace),
       topics.length ? el('ul', { class: 'topics' }, topics.map(topicRow)) : null,
       el('form', {
         class: 'add-form', autocomplete: 'off',
@@ -291,14 +310,19 @@ export function createStudy(ctx) {
   }
 
   function topicRow(t) {
-    return el('li', { class: `topic st${t.status}` },
+    const next = statusLabel({ ...t, status: nextStatus(t) }).toLowerCase();
+    return el('li', { class: `topic st${t.status}${isOne(t) ? ' one' : ''}` },
       el('button', {
-        type: 'button', class: 'topic-st', title: `${STATUS[t.status]} · pulsa para cambiar`,
-        'aria-label': `${t.text}: ${STATUS[t.status]}. Pulsa para marcar como ${STATUS[(t.status + 1) % 3].toLowerCase()}`,
-        onclick: () => { updateTopic(t.id, { status: (t.status + 1) % 3 }); ctx.commit(); },
+        type: 'button', class: 'topic-st', title: `${statusLabel(t)} · pulsa para marcar como ${next}`,
+        'aria-label': `${t.text}: ${statusLabel(t)}. Pulsa para marcar como ${next}`,
+        onclick: () => { updateTopic(t.id, { status: nextStatus(t) }); ctx.commit(); },
       }),
-      el('button', { type: 'button', class: 'topic-text', title: 'Editar tema', onclick: () => openTopicDialog(t.id) }, t.text),
-      el('span', { class: 'topic-label' }, STATUS[t.status]));
+      el('button', {
+        type: 'button', class: 'topic-text',
+        title: isOne(t) ? 'Tarea de una vez · pulsa para editar o cambiar el tipo' : 'Tema (estudiar y repasar) · pulsa para editar o cambiar el tipo',
+        onclick: () => openTopicDialog(t.id),
+      }, t.text),
+      el('span', { class: 'topic-label' }, statusLabel(t)));
   }
 
   // ---------- apuntes
@@ -449,45 +473,152 @@ export function createStudy(ctx) {
 
   // ---------- plan de hoy
 
+  const examDays = (subject) => {
+    const exam = examOf(subject);
+    return exam ? ctx.daysUntil(exam.date) : null;
+  };
+
   /** Qué conviene estudiar hoy: lo más urgente (trabajo pendiente / días que quedan). */
   function suggestions() {
     const out = [];
     for (const s of liveSubjects()) {
-      const exam = examOf(s);
-      if (!exam) continue;
-      const n = ctx.daysUntil(exam.date);
-      if (n < 0) continue;
+      const n = examDays(s);
+      if (n == null || n < 0) continue;
       const topics = topicsOf(s.id);
       const { units } = progressOf(topics);
       if (!units) continue;
       const days = Math.max(n, 1);
       const quota = Math.min(3, Math.ceil(units / days));
-      const next = [...topics.filter((t) => t.status === 0), ...topics.filter((t) => t.status === 1)].slice(0, quota);
-      for (const t of next) out.push({ s, t, urgency: units / days, n });
+      // Primero lo que no se ha empezado (en orden), luego lo que falta repasar.
+      const next = [...topics.filter((t) => t.status === 0), ...topics.filter((t) => !isOne(t) && t.status === 1)].slice(0, quota);
+      for (const t of next) out.push({ s, t, a: nextAction(t), urgency: units / days });
     }
-    return out.sort((a, b) => b.urgency - a.urgency).slice(0, 8);
+    return out.sort((x, y) => y.urgency - x.urgency).slice(0, 8);
+  }
+
+  // ---------- plan de hoy (sugerido o el tuyo)
+  //
+  // Mientras no lo tocas, el plan es la sugerencia de la app y se recalcula sola.
+  // En cuanto marcas, quitas o añades algo, se convierte en «tu plan» de ese día:
+  // se guarda (y se sincroniza) y ya no cambia solo. Lo hecho se queda tachado.
+
+  const today = () => keyOf(new Date());
+  const isDone = (t, a) => (a === 'study' ? t.status >= 1 : t.status === 2);
+
+  /** Elementos del plan de hoy: [{ s, t, a }] y si es el tuyo o el sugerido. */
+  function currentPlan() {
+    const p = S().plans[today()];
+    if (!p || p.auto) return { custom: false, items: suggestions() };
+    const items = [];
+    for (const it of p.items) {
+      const t = S().topics[it.t];
+      const s = t && !t.deleted ? S().subjects[t.subjectId] : null;
+      if (!s || s.deleted) continue;
+      // Si el tema cambió de tipo, la acción se adapta.
+      const a = isOne(t) ? 'do' : it.a === 'do' ? (t.status >= 1 ? 'review' : 'study') : it.a;
+      items.push({ s, t, a });
+    }
+    return { custom: true, items };
+  }
+
+  function savePlan(items) {
+    const prev = S().plans[today()];
+    S().plans[today()] = { items: items.map(({ t, a }) => ({ t: t.id, a })), updatedAt: ctx.stamp(prev?.updatedAt) };
+  }
+
+  /** Convierte la sugerencia en tu plan (antes de cualquier cambio). */
+  const myPlan = () => currentPlan().items;
+
+  function togglePlanItem({ t, a }) {
+    const items = myPlan();
+    if (isDone(t, a)) updateTopic(t.id, { status: a === 'review' ? 1 : 0 }); // deshacer
+    else updateTopic(t.id, { status: a === 'study' ? Math.max(1, t.status) : 2 });
+    savePlan(items);
+    ctx.commit();
+  }
+
+  function removePlanItem(item) {
+    savePlan(myPlan().filter((x) => !(x.t.id === item.t.id && x.a === item.a)));
+    ctx.commit();
+  }
+
+  function addPlanItem(topicId) {
+    const t = S().topics[topicId];
+    const a = t && nextAction(t);
+    if (!a) return;
+    const items = myPlan();
+    if (items.some((x) => x.t.id === t.id && x.a === a)) return;
+    items.push({ s: S().subjects[t.subjectId], t, a });
+    savePlan(items);
+    ctx.commit();
+  }
+
+  function resetPlan() {
+    const prev = S().plans[today()];
+    S().plans[today()] = { items: [], auto: true, updatedAt: ctx.stamp(prev?.updatedAt) };
+    ctx.commit();
+    toast('Vuelves a ver el plan que sugiere la app.');
+  }
+
+  /** Desplegable para añadir al plan cualquier tema o tarea pendiente. */
+  function planPicker(items) {
+    const inPlan = new Set(items.map((x) => `${x.t.id}:${x.a}`));
+    const subjects = liveSubjects()
+      .map((s) => ({ s, n: examDays(s) }))
+      .sort((x, y) => (x.n == null || x.n < 0 ? 1e9 : x.n) - (y.n == null || y.n < 0 ? 1e9 : y.n));
+    const groups = [];
+    for (const { s } of subjects) {
+      const options = topicsOf(s.id).filter((t) => nextAction(t) && !inPlan.has(`${t.id}:${nextAction(t)}`))
+        .map((t) => el('option', { value: t.id }, `${ACTION[nextAction(t)]} · ${t.text}`));
+      if (options.length) groups.push(el('optgroup', { label: s.name }, options));
+    }
+    if (!groups.length) return null;
+    const sel = el('select', {
+      class: 'plan-add', 'aria-label': 'Añadir un tema o tarea al plan de hoy',
+      onchange: (e) => { if (e.target.value) addPlanItem(e.target.value); },
+    }, el('option', { value: '' }, '+ Añadir al plan de hoy…'), groups);
+    return sel;
   }
 
   function planCard() {
-    const items = suggestions();
+    const { custom, items } = currentPlan();
+    const done = items.filter(({ t, a }) => isDone(t, a)).length;
     const hasSubjects = liveSubjects().length > 0;
+    const sub = (s) => {
+      const n = examDays(s);
+      return `${s.name}${n == null || n < 0 ? '' : ` · ${n === 0 ? 'examen hoy' : n === 1 ? 'examen mañana' : `examen en ${n} días`}`}`;
+    };
     return el('section', { class: 'card study-card plan-card' },
       el('header', { class: 'card-head' },
         el('h2', {}, 'Plan de hoy'),
-        el('span', { class: 'count', title: 'Sugerencia según los temas que te quedan y los días hasta cada examen' }, items.length ? 'sugerido' : '')),
-      items.length ? el('ul', { class: 'plan' }, items.map(({ s, t, n }) => el('li', { class: 'plan-row', style: `--c:${s.color}` },
-        el('span', { class: `plan-act a${t.status}` }, t.status === 0 ? 'Estudiar' : 'Repasar'),
-        el('span', { class: 'plan-main' },
-          el('span', { class: 'plan-topic' }, t.text),
-          el('span', { class: 'plan-sub' }, `${s.name} · ${n === 0 ? 'examen hoy' : n === 1 ? 'examen mañana' : `examen en ${n} días`}`)),
-        el('button', {
-          type: 'button', class: 'plan-done', title: t.status === 0 ? 'Marcar como estudiado' : 'Marcar como repasado',
-          'aria-label': `Hecho: ${t.text}`,
-          onclick: () => { updateTopic(t.id, { status: t.status + 1 }); ctx.commit(); },
-        }, '✓'))))
-        : el('p', { class: 'empty' }, hasSubjects
-          ? 'Nada urgente: añade temas o vincula los exámenes a sus asignaturas.'
-          : 'Crea tus asignaturas y sus temas: aquí verás qué toca estudiar cada día.'));
+        custom
+          ? el('span', { class: 'plan-meta' },
+            items.length ? el('span', { class: 'count' }, `${done}/${items.length}`) : null,
+            el('button', { type: 'button', class: 'link-btn small', title: 'Descartar tus cambios y volver al plan que sugiere la app', onclick: resetPlan }, '↺ Sugerir'))
+          : el('span', { class: 'count', title: 'Sugerencia según lo que te queda y los días hasta cada examen' }, items.length ? 'sugerido' : '')),
+      items.length ? el('ul', { class: 'plan' }, items.map((item) => {
+        const { s, t, a } = item;
+        const ok = isDone(t, a);
+        return el('li', { class: `plan-row${ok ? ' done' : ''}`, style: `--c:${s.color}` },
+          el('button', {
+            type: 'button', class: 'plan-done', 'aria-pressed': String(ok),
+            title: ok ? 'Hecho · pulsa para desmarcar' : a === 'study' ? 'Marcar como estudiado' : a === 'review' ? 'Marcar como repasado' : 'Marcar como hecho',
+            'aria-label': `${ok ? 'Desmarcar' : 'Marcar como hecho'}: ${ACTION[a]} ${t.text}`,
+            onclick: () => togglePlanItem(item),
+          }, '✓'),
+          el('span', { class: 'plan-main' },
+            el('span', { class: 'plan-topic' }, el('span', { class: `plan-act a-${a}` }, ACTION[a]), ' ', t.text),
+            el('span', { class: 'plan-sub' }, sub(s))),
+          el('button', {
+            type: 'button', class: 'icon-mini', title: 'Quitar del plan de hoy', 'aria-label': `Quitar del plan: ${t.text}`,
+            onclick: () => removePlanItem(item),
+          }, '✕'));
+      }))
+        : el('p', { class: 'empty' }, custom ? 'Tu plan de hoy está vacío. Añade algo abajo o pulsa «↺ Sugerir».'
+          : hasSubjects ? 'Nada urgente: añade temas o vincula los exámenes a sus asignaturas.'
+            : 'Crea tus asignaturas y sus temas: aquí verás qué toca estudiar cada día.'),
+      hasSubjects ? planPicker(items) : null,
+      !custom && items.length ? el('p', { class: 'muted-note' }, 'Es una sugerencia: márcalo (✓), quita (✕) o añade lo que quieras y pasará a ser tu plan de hoy.') : null);
   }
 
   // ---------- hoy
@@ -694,16 +825,37 @@ export function createStudy(ctx) {
   const topicDialog = $('#topicDialog');
   let editingTopic = null;
   let pickedStatus = 0;
+  let pickedKind = 'two';
+
+  const KINDS = [
+    ['two', 'Estudiar y repasar', 'Un tema del temario: primero lo estudias y luego lo repasas (dos pasos).'],
+    ['one', 'Una sola vez', 'Una tarea que se hace y ya está, como «Hacer examen 2024» o «Entregar práctica».'],
+  ];
 
   function openTopicDialog(id) {
     const t = S().topics[id];
     if (!t || t.deleted) return;
     editingTopic = id;
     pickedStatus = t.status;
+    pickedKind = isOne(t) ? 'one' : 'two';
     $('#topicText').value = t.text;
-    const paint = () => $('#topicStatus').replaceChildren(...STATUS.map((label, i) => el('button', {
-      type: 'button', 'aria-pressed': String(i === pickedStatus), onclick: () => { pickedStatus = i; paint(); },
-    }, label)));
+    const paint = () => {
+      $('#topicKind').style.gridTemplateColumns = 'repeat(2, 1fr)';
+      $('#topicKind').replaceChildren(...KINDS.map(([k, label]) => el('button', {
+        type: 'button', 'aria-pressed': String(k === pickedKind),
+        onclick: () => {
+          pickedKind = k;
+          if (k === 'one' && pickedStatus === 1) pickedStatus = 0; // «estudiado» no existe en una tarea de una vez
+          paint();
+        },
+      }, label)));
+      $('#topicKindHint').textContent = KINDS.find(([k]) => k === pickedKind)[2];
+      const options = pickedKind === 'one' ? [[0, 'Pendiente'], [2, 'Hecho']] : STATUS.map((label, i) => [i, label]);
+      $('#topicStatus').style.gridTemplateColumns = `repeat(${options.length}, 1fr)`;
+      $('#topicStatus').replaceChildren(...options.map(([i, label]) => el('button', {
+        type: 'button', 'aria-pressed': String(i === pickedStatus), onclick: () => { pickedStatus = i; paint(); },
+      }, label)));
+    };
     paint();
     topicDialog.showModal();
     if (matchMedia('(pointer: fine)').matches) $('#topicText').focus();
@@ -721,7 +873,12 @@ export function createStudy(ctx) {
     const text = $('#topicText').value.trim();
     if (!id) return;
     if (action === 'delete') { updateTopic(id, { deleted: true, text: '' }); ctx.commit(); toast('Tema eliminado.'); }
-    else if (action === 'save' && text) { updateTopic(id, { text, status: pickedStatus }); ctx.commit(); }
+    else if (action === 'save' && text) {
+      const t = S().topics[id];
+      if (pickedKind === 'one') updateTopic(id, { text, status: pickedStatus, kind: 'one' });
+      else { delete t.kind; updateTopic(id, { text, status: pickedStatus }); }
+      ctx.commit();
+    }
     else ctx.renderIfPending();
   });
 

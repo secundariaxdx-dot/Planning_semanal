@@ -17,7 +17,10 @@
 //     [id]: { id, name, color, examId, order, updatedAt, deleted? }
 //   },
 //   topics: {                               // temas de cada asignatura; status 0 pendiente · 1 estudiado · 2 repasado
-//     [id]: { id, subjectId, text, status, order, updatedAt, deleted? }
+//     [id]: { id, subjectId, text, status, kind?, order, updatedAt, deleted? }
+//   },                                      // kind 'one' = tarea de una vez (status 0 pendiente · 2 hecha)
+//   plans: {                                // plan de estudio de cada día, cuando el usuario lo ha cambiado
+//     [AAAA-MM-DD]: { items: [{ t: topicId, a: 'study' | 'review' | 'do' }], auto?, updatedAt }  // auto = usar la sugerencia
 //   },
 //   exams: {                                // exámenes finales (no dependen de la semana)
 //     [id]: { id, text, date: "AAAA-MM-DD", updatedAt, deleted? }
@@ -36,7 +39,7 @@
 const WEEK_KEY = /^\d{4}-\d{2}-\d{2}$/;
 const PRUNE_AFTER_MS = 60 * 24 * 60 * 60 * 1000; // 60 días
 
-export const emptyState = () => ({ version: 5, weeks: {}, rules: {}, exams: {}, subjects: {}, topics: {} });
+export const emptyState = () => ({ version: 6, weeks: {}, rules: {}, exams: {}, subjects: {}, topics: {}, plans: {} });
 export const emptyWeek = () => ({ tasks: {}, goals: {}, notes: { text: '', updatedAt: 0 } });
 
 const num = (v, fallback = 0) => (Number.isFinite(v) ? v : fallback);
@@ -130,8 +133,20 @@ export function normalizeState(raw) {
         order: num(x.order),
         updatedAt: num(x.updatedAt),
       };
+      if (x.kind === 'one') { topic.kind = 'one'; if (topic.status === 1) topic.status = 0; }
       if (x.deleted) topic.deleted = true;
       state.topics[id] = topic;
+    }
+  }
+
+  if (raw.plans && typeof raw.plans === 'object') {
+    for (const [date, p] of Object.entries(raw.plans)) {
+      if (!WEEK_KEY.test(date) || !p || typeof p !== 'object') continue;
+      const items = (Array.isArray(p.items) ? p.items : [])
+        .filter((it) => it && typeof it.t === 'string' && ['study', 'review', 'do'].includes(it.a))
+        .slice(0, 60)
+        .map((it) => ({ t: it.t, a: it.a }));
+      state.plans[date] = { items, updatedAt: num(p.updatedAt), ...(p.auto ? { auto: true } : {}) };
     }
   }
   return state;
@@ -183,6 +198,7 @@ export function merge(local, remote) {
   mergeMap(local.exams, remote.exams, merged.exams);
   mergeMap(local.subjects, remote.subjects, merged.subjects);
   mergeMap(local.topics, remote.topics, merged.topics);
+  mergeMap(local.plans, remote.plans, merged.plans);
   return { merged, ...flags };
 }
 
@@ -204,6 +220,10 @@ export function prune(state, now = Date.now()) {
       && w.notes.text === '' && w.notes.updatedAt < cutoff;
     if (empty) delete state.weeks[key];
   }
+  // Los planes de días pasados solo sirven unos días: se quitan a los 60.
+  const old = new Date(now - PRUNE_AFTER_MS);
+  const oldKey = `${old.getFullYear()}-${String(old.getMonth() + 1).padStart(2, '0')}-${String(old.getDate()).padStart(2, '0')}`;
+  for (const date of Object.keys(state.plans)) if (date < oldKey) delete state.plans[date];
   for (const kind of ['exams', 'subjects', 'topics']) {
     for (const [id, x] of Object.entries(state[kind])) {
       if (x.deleted && x.updatedAt < cutoff) delete state[kind][id];

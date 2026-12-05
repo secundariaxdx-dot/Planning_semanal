@@ -227,11 +227,16 @@
   <!-- Tema de una asignatura -->
   <dialog id="topicDialog" class="sheet">
     <form method="dialog" id="topicForm">
-      <h2>Editar tema</h2>
+      <h2>Editar tema o tarea</h2>
       <label class="field">
-        <span>Tema</span>
+        <span>Texto</span>
         <textarea id="topicText" rows="2" required></textarea>
       </label>
+      <div class="option-group">
+        <span class="field-label">Tipo</span>
+        <div class="segmented" id="topicKind" role="group" aria-label="Tipo"></div>
+        <p class="option-hint" id="topicKindHint"></p>
+      </div>
       <div class="option-group">
         <span class="field-label">Cómo lo llevo</span>
         <div class="segmented" id="topicStatus" role="group" aria-label="Estado del tema"></div>
