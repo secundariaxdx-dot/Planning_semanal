@@ -397,6 +397,29 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .items.drop-target { background: var(--accent-soft); border-radius: 8px; }
 .item.drop-before { box-shadow: 0 -2px 0 var(--accent); }
 .item.drop-after { box-shadow: 0 2px 0 var(--accent); }
+/* Objetivos con asignatura o color */
+.item.tagged { position: relative; }
+.item.tagged::before {
+  content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 4px; border-radius: 3px; background: var(--tag);
+}
+.item.tagged.done::before { opacity: .45; }
+.goal-tag {
+  display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; line-height: 17px; vertical-align: 1px;
+  font-size: 11px; font-weight: 650; white-space: nowrap;
+  background: color-mix(in srgb, var(--tag) 16%, transparent); color: color-mix(in srgb, var(--tag) 80%, var(--text));
+}
+.item.done .goal-tag { text-decoration: none; display: inline-block; opacity: .7; }
+.tag-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag-opt {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); font-size: 13px; font-weight: 550;
+}
+.tag-opt:hover { background: var(--surface-2); }
+.tag-opt[aria-pressed="true"] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.tag-opt.swatch-only { width: 34px; padding: 0; justify-content: center; }
+.tag-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--tag); flex: none; }
+.tag-opt.swatch-only .tag-dot { width: 18px; height: 18px; }
+.tag-opt.none { color: var(--muted); }
 .item[draggable="true"] { cursor: grab; }
 .item[draggable="true"]:active { cursor: grabbing; }
 

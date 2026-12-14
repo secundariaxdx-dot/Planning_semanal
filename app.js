@@ -4,7 +4,7 @@ import { GCal } from './gcal.js';
 import { NoteEditor, notesToHtml } from './notes.js';
 import { GDrive } from './gdrive.js';
 import { LocalFiles } from './localfiles.js';
-import { createStudy } from './study.js';
+import { createStudy, SUBJECT_COLORS } from './study.js';
 
 const STORAGE_KEY = 'planning-semanal:data';
 const THEME_KEY = 'planning-semanal:theme';
@@ -161,7 +161,10 @@ function carryOver() {
   undoable(`${plural(n, 'pendiente pasado', 'pendientes pasados')} a la semana siguiente.`, [from, to], () => {
     for (const t of tasks) carryTask(t, from, to);
     for (const g of goals) {
-      addGoal(g.text, to, { pending: true, ...(g.started ? { started: true } : {}) });
+      addGoal(g.text, to, {
+        pending: true, ...(g.started ? { started: true } : {}),
+        ...(g.subjectId ? { subjectId: g.subjectId } : {}), ...(g.color ? { color: g.color } : {}),
+      });
       removeItem('goals', g.id, from);
     }
   });
@@ -550,10 +553,19 @@ function dayCard({ name, day, date, list, isToday, isPast }) {
   return section;
 }
 
+/** Asignatura o color de un objetivo: { color, name } o null. */
+function goalTag(goal) {
+  const s = goal.subjectId && state.subjects[goal.subjectId];
+  if (s && !s.deleted) return { color: s.color, name: s.name };
+  return goal.color ? { color: goal.color, name: '' } : null;
+}
+
 function itemRow(kind, item) {
   const started = kind === 'goals' && item.started && !item.done;
+  const tag = kind === 'goals' ? goalTag(item) : null;
   const li = el('li', {
-    class: `item${item.done ? ' done' : ''}${started ? ' started' : ''}`, dataset: { id: item.id },
+    class: `item${item.done ? ' done' : ''}${started ? ' started' : ''}${tag ? ' tagged' : ''}`, dataset: { id: item.id },
+    style: tag ? `--tag:${tag.color}` : null,
   },
     el('input', {
       type: 'checkbox', class: 'check', checked: item.done,
@@ -565,6 +577,7 @@ function itemRow(kind, item) {
       onclick: () => openItemDialog(kind, item.id),
     },
       item.text,
+      tag && tag.name ? el('span', { class: 'goal-tag' }, tag.name) : null,
       item.pending ? el('span', { class: 'tag-pending' }, 'Pendiente') : null,
       item.repeats ? el('span', { class: 'repeat-mark', title: 'Se repite cada semana', 'aria-label': 'Se repite cada semana' }, '↻') : null),
     // Objetivos: circulito naranja = «empezado pero no acabado».
@@ -702,6 +715,26 @@ function refreshRepeatHint() {
       : 'Elige días si quieres que se repita todas las semanas.');
 }
 
+/** Opciones de etiqueta: ninguna, las asignaturas (del modo examen) y colores sueltos. */
+function paintTagGrid() {
+  const t = editing.tag;
+  const subjects = Object.values(state.subjects).filter((s) => !s.deleted).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+  const pick = (subjectId, color) => { editing.tag = { subjectId, color }; paintTagGrid(); };
+  $('#tagGrid').replaceChildren(
+    el('button', { type: 'button', class: 'tag-opt none', 'aria-pressed': String(!t.subjectId && !t.color), onclick: () => pick(null, null) }, 'Ninguno'),
+    ...subjects.map((s) => el('button', {
+      type: 'button', class: 'tag-opt', style: `--tag:${s.color}`, 'aria-pressed': String(t.subjectId === s.id),
+      onclick: () => pick(s.id, null),
+    }, el('span', { class: 'tag-dot' }), s.name)),
+    ...SUBJECT_COLORS.map((c) => el('button', {
+      type: 'button', class: 'tag-opt swatch-only', style: `--tag:${c}`, title: 'Solo color', 'aria-label': `Color ${c}`,
+      'aria-pressed': String(!t.subjectId && t.color === c), onclick: () => pick(null, c),
+    }, el('span', { class: 'tag-dot' }))),
+  );
+  $('#tagHint').textContent = subjects.length ? ''
+    : 'Las asignaturas se crean en el 🎓 Modo examen. Mientras tanto puedes usar solo un color.';
+}
+
 function openItemDialog(kind, id) {
   const it = kind === 'tasks' ? findTask(id) : week().goals[id];
   if (!it || it.deleted) return;
@@ -712,6 +745,11 @@ function openItemDialog(kind, id) {
   $('#itemText').value = it.text;
   $('#itemDelete').textContent = rule ? 'Quitar esta semana' : 'Eliminar';
   $('#moveGroup').hidden = $('#repeatGroup').hidden = kind !== 'tasks';
+  $('#tagGroup').hidden = kind !== 'goals';
+  if (kind === 'goals') {
+    editing.tag = { subjectId: it.subjectId && state.subjects[it.subjectId] && !state.subjects[it.subjectId].deleted ? it.subjectId : null, color: it.color || null };
+    paintTagGrid();
+  }
 
   if (kind === 'tasks') {
     $('#moveGrid').replaceChildren(
@@ -763,7 +801,17 @@ itemDialog.addEventListener('close', () => {
   }
 
   if (kind === 'goals') {
-    if (text && text !== item.text) updateItem('goals', id, { text });
+    const patch = {};
+    if (text && text !== item.text) patch.text = text;
+    const tag = ed.tag || { subjectId: null, color: null };
+    if ((item.subjectId || null) !== tag.subjectId || (item.color || null) !== tag.color) {
+      const g = week().goals[id];
+      delete g.subjectId; delete g.color;
+      if (tag.subjectId) patch.subjectId = tag.subjectId;
+      if (tag.color) patch.color = tag.color;
+      patch.order = g.order; // fuerza la marca de tiempo aunque solo se quite la etiqueta
+    }
+    if (Object.keys(patch).length) updateItem('goals', id, patch);
     commit();
     return;
   }

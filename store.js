@@ -6,7 +6,7 @@
 //   weeks: {
 //     "2026-11-09": {                       // clave = lunes de la semana
 //       tasks: { [id]: { id, text, done, day (0-6), order, updatedAt, pending?, deleted? } },
-//       goals: { [id]: { id, text, done, order, updatedAt, started?, pending?, deleted? } },
+//       goals: { [id]: { id, text, done, order, updatedAt, started?, pending?, subjectId?, color?, deleted? } },
 //       notes: { text, html?, updatedAt }   // html = nota con formato (limpiada al mostrarla); text = texto plano
 //     }
 //   },
@@ -65,6 +65,9 @@ export function normalizeState(raw) {
           };
           if (kind === 'tasks') item.day = Math.min(6, Math.max(0, Math.trunc(Number(it.day) || 0)));
           if (kind === 'goals' && it.started) item.started = true;
+          // Objetivos: asignatura (toma su color y nombre) o solo un color.
+          if (kind === 'goals' && typeof it.subjectId === 'string' && it.subjectId) item.subjectId = it.subjectId;
+          if (kind === 'goals' && /^#[0-9a-f]{6}$/i.test(it.color)) item.color = it.color;
           if (it.pending) item.pending = true;
           if (it.deleted) item.deleted = true;
           week[kind][id] = item;
