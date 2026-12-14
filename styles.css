@@ -396,6 +396,9 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .item.dragging { opacity: .4; }
 .items.drop-target { background: var(--accent-soft); border-radius: 8px; }
 .item.drop-before { box-shadow: 0 -2px 0 var(--accent); }
+.item.drop-after { box-shadow: 0 2px 0 var(--accent); }
+.item[draggable="true"] { cursor: grab; }
+.item[draggable="true"]:active { cursor: grabbing; }
 
 .check {
   appearance: none;

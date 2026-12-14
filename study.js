@@ -658,7 +658,7 @@ export function createStudy(ctx) {
       el('header', { class: 'card-head' },
         el('h2', {}, 'Objetivos de la semana'),
         el('span', { class: 'count' }, goals.length ? `${goals.filter((g) => g.done).length}/${goals.length}` : '')),
-      goals.length ? el('ul', { class: 'items' }, goals.map((g) => ctx.itemRow('goals', g))) : el('p', { class: 'empty' }, 'Sin objetivos todavía.'),
+      goals.length ? (() => { const ul = el('ul', { class: 'items' }, goals.map((g) => ctx.itemRow('goals', g))); ctx.attachGoalDrop(ul); return ul; })() : el('p', { class: 'empty' }, 'Sin objetivos todavía.'),
       el('form', {
         class: 'add-form', autocomplete: 'off',
         onsubmit: (e) => {

@@ -116,6 +116,17 @@ function removeItem(kind, id, key = currentKey) {
 }
 
 /** Mueve una tarea a otro día, opcionalmente antes de otra tarea. */
+/** Cambia de sitio un objetivo de la semana (antes de `beforeId`, o al final). */
+function moveGoal(id, beforeId = null, key = currentKey) {
+  const list = goalsOf(key).filter((g) => g.id !== id);
+  let order;
+  const idx = beforeId ? list.findIndex((g) => g.id === beforeId) : -1;
+  if (idx === -1) order = list.length ? list.at(-1).order + 1 : 0;
+  else if (idx === 0) order = list[0].order - 1;
+  else order = (list[idx - 1].order + list[idx].order) / 2;
+  updateItem('goals', id, { order }, key);
+}
+
 function moveTask(id, day, beforeId = null) {
   const list = dayTasks(currentKey, day).filter((t) => t.id !== id);
   let order;
@@ -565,6 +576,31 @@ function itemRow(kind, item) {
       onclick: () => { updateItem(kind, item.id, { started: !item.started }); commit(); },
     }) : null);
 
+  if (kind === 'goals') {
+    // Ordenar arrastrando con el ratón (o con Alt + ↑/↓ desde el teclado).
+    li.draggable = true;
+    li.addEventListener('dragstart', (e) => {
+      e.dataTransfer.setData(GOAL_TYPE, item.id);
+      e.dataTransfer.effectAllowed = 'move';
+      li.classList.add('dragging');
+    });
+    li.addEventListener('dragend', () => {
+      li.classList.remove('dragging');
+      document.querySelectorAll('.drop-before, .drop-after').forEach((n) => n.classList.remove('drop-before', 'drop-after'));
+    });
+    li.addEventListener('keydown', (e) => {
+      if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      e.preventDefault();
+      const goals = goalsOf(currentKey);
+      const i = goals.findIndex((g) => g.id === item.id);
+      const j = e.key === 'ArrowUp' ? i - 1 : i + 2;
+      if (i < 0 || j < 0 || j > goals.length) return;
+      moveGoal(item.id, goals[j]?.id ?? null);
+      focusAfterRender = null;
+      commit();
+      document.querySelector(`[data-id="${CSS.escape(item.id)}"] .item-text`)?.focus();
+    });
+  }
   if (kind === 'tasks') {
     li.draggable = true;
     li.addEventListener('dragstart', (e) => {
@@ -580,9 +616,49 @@ function itemRow(kind, item) {
   return li;
 }
 
+const GOAL_TYPE = 'application/x-planning-goal';
+
+/** Lista de objetivos: soltar encima o debajo de otro según la mitad en la que esté el cursor. */
+function attachGoalDrop(list) {
+  const clear = () => list.querySelectorAll('.drop-before, .drop-after').forEach((n) => n.classList.remove('drop-before', 'drop-after'));
+  const target = (e) => {
+    const over = e.target.closest('.item');
+    if (!over || !list.contains(over)) return { over: null, after: true };
+    const r = over.getBoundingClientRect();
+    return { over, after: e.clientY > r.top + r.height / 2 };
+  };
+  list.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer.types.includes(GOAL_TYPE)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    clear();
+    const { over, after } = target(e);
+    if (over) over.classList.add(after ? 'drop-after' : 'drop-before');
+  });
+  list.addEventListener('dragleave', (e) => { if (!list.contains(e.relatedTarget)) clear(); });
+  list.addEventListener('drop', (e) => {
+    const id = e.dataTransfer.getData(GOAL_TYPE);
+    if (!id) return;
+    e.preventDefault();
+    clear();
+    const { over, after } = target(e);
+    let beforeId = null;
+    if (over) {
+      const next = after ? over.nextElementSibling : over;
+      beforeId = next && next.dataset.id ? next.dataset.id : null;
+    }
+    if (beforeId === id) return;
+    if (!goalsOf(currentKey).some((g) => g.id === id)) return;
+    moveGoal(id, beforeId);
+    commit();
+  });
+}
+attachGoalDrop($('#goalList'));
+
 function attachDrop(list, day) {
   const clear = () => list.querySelectorAll('.drop-before').forEach((n) => n.classList.remove('drop-before'));
   list.addEventListener('dragover', (e) => {
+    if (e.dataTransfer.types.includes(GOAL_TYPE)) return; // un objetivo no se suelta en un día
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
     list.classList.add('drop-target');
@@ -1269,7 +1345,7 @@ study = createStudy({
   getState: () => state,
   commit, uid, stamp,
   liveExams, daysUntil, openExamDialog, openSettings,
-  itemRow, eventRow, dayTasks, goalsOf, addTask, addGoal, thisWeekKey,
+  itemRow, eventRow, dayTasks, goalsOf, addTask, addGoal, thisWeekKey, attachGoalDrop,
   fmtLongDay: (d) => fmtLongDay.format(d),
   focusAfter: (id) => { focusAfterRender = id; },
   renderIfPending: () => { if (pendingRender) render(); },

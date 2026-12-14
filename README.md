@@ -102,6 +102,7 @@ El apartado **Notas** funciona como las notas de Apple. La barra de arriba tiene
 
 ## Cómo funcionan algunas cosas
 
+- **Ordenar objetivos.** Arrastra un objetivo con el ratón y suéltalo encima o debajo de otro (la línea azul indica dónde caerá). Con el teclado: selecciona el objetivo y pulsa Alt + ↑ / ↓.
 - **Tareas repetidas.** Los cambios de días valen desde la semana que estás viendo; las semanas anteriores no cambian. «Quitar esta semana» la quita solo de esa semana. Para dejar de repetirla, desmarca todos los días. Las tareas repetidas no se pasan como pendientes, porque vuelven a aparecer solas.
 - **Pasar pendientes.** Las tareas y los objetivos sin hacer se *mueven* a la semana siguiente (dejan de estar en la actual). Los objetivos empezados siguen en naranja.
 - **Limpieza.** Las marcas internas de elementos borrados se eliminan a los 60 días, para que el archivo no crezca sin límite.
